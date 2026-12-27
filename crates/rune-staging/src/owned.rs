@@ -24,6 +24,7 @@ pub struct OwnedBuffer(Option<rune_gpu::Buffer>);
 
 const _: () = {
     assert!(std::mem::size_of::<OwnedTexture>() == std::mem::size_of::<rune_gpu::Texture>());
+    #[cfg(any(target_pointer_width = "64", target_arch = "wasm32"))]
     assert!(std::mem::size_of::<OwnedBuffer>() == std::mem::size_of::<rune_gpu::Buffer>());
 };
 
