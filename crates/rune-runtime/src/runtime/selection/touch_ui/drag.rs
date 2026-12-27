@@ -116,10 +116,9 @@ impl RuntimeCore {
             && let Some(inp) = self.tree.node(i).input.as_deref()
             && inp.access.is_some()
             && inp.edit.focused
-            && inp.edit.preedit().is_none()
+            && let Some((a, b)) = super::touch_range(&inp.edit)
         {
             let read_only = self.is_node_read_only(i);
-            let (a, b) = inp.edit.range();
             let path = self.tree.node(i).path.clone();
             match handle {
                 Handle::Caret if !read_only => {
@@ -237,6 +236,20 @@ impl RuntimeCore {
         self.edit.stop_edge_scroll();
     }
 
+    /// Writes an open composition into the text before a touch handle moves the caret or opens the
+    /// field menu, as a tap does. The layout on screen already shows it in place.
+    #[doc(hidden)] pub fn finish_ime_for_touch_handle(&mut self, app: &mut dyn AppDriver) {
+        if !self.composing(app) {
+            return;
+        }
+        let mut one = self.transaction(app);
+        self.finish_ime_before_edit(app, &mut one);
+        self.commit.note_state_mutated();
+        self.latch_requests(app, &mut one);
+        merge(&mut self.frame.pending, one);
+        self.commit.dirty = true;
+    }
+
     /// Moves a grabbed field handle to view point `(x, y)`, stopping short of the opposite end.
     #[doc(hidden)] pub fn drag_field_handle_view_impl(
         &mut self,
@@ -260,6 +273,7 @@ impl RuntimeCore {
             self.touch_handle_release();
             return false;
         }
+        self.finish_ime_for_touch_handle(app);
         self.fill_text_near_node(i);
         let (
             selection_change,

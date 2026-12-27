@@ -516,6 +516,20 @@ impl ImeWindow {
         vec![TextInputAction::FinishCompositionFromIme]
     }
 
+    /// Ends an open composition with the caret where the input method shows it, for a key that
+    /// moves the caret. Empty when nothing composes.
+    pub(crate) fn leave_composition(&mut self) -> Vec<TextInputAction> {
+        if !matches!(self.phase, WindowPhase::Composing { .. }) {
+            return Vec::new();
+        }
+        let Some((_, sel, _)) = self.fold_composing_into_committed() else { return Vec::new() };
+        let WindowPhase::Committed(base) = &self.phase else { return Vec::new() };
+        vec![
+            TextInputAction::FinishCompositionFromIme,
+            TextInputAction::Ime(Ime::Select((base.start + sel.start)..(base.start + sel.end))),
+        ]
+    }
+
     fn edit_set_composing_region(&mut self, start_u16: i32, end_u16: i32) -> Vec<TextInputAction> {
         let Some((was_composing, visible_sel, _)) = self.fold_composing_into_committed() else {
             return Vec::new();
@@ -756,4 +770,20 @@ pub(crate) fn apply_ime_edit(
         accepted |= apply_text_input(rt, action);
     }
     accepted
+}
+
+/// Writes an open composition into the text ahead of `action` when it is a key that moves the caret:
+/// moved from under the composition, the input method's next edit would land at the wrong place.
+pub(crate) fn finish_before_caret_key(
+    rt: &mut RuntimeCore,
+    window: &mut ImeWindow,
+    action: &TextInputAction,
+) {
+    let TextInputAction::KeyDown { event, .. } = action else { return };
+    if !matches!(event.key, Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End) {
+        return;
+    }
+    for action in window.leave_composition() {
+        apply_text_input(rt, action);
+    }
 }

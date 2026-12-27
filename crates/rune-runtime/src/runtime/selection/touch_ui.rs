@@ -31,6 +31,18 @@ fn union_rect(acc: Option<[f32; 4]>, r: [f32; 4]) -> Option<[f32; 4]> {
     })
 }
 
+/// The range the touch handles stand at: the selection, or a collapsed caret while an input method
+/// composes with one (Android keyboards compose the word under the caret as soon as it is tapped,
+/// so hiding the handle then would take it away before it can be dragged). `None` while the input
+/// method selects a part of its composition.
+#[doc(hidden)] pub fn touch_range(e: &crate::edit::TextEdit) -> Option<(usize, usize)> {
+    match e.preedit() {
+        None => Some(e.range()),
+        Some((_, Some((a, b)))) if a != b => None,
+        Some(_) => Some((e.focus, e.focus)),
+    }
+}
+
 fn scale_rect(r: [f32; 4], k: f32) -> [f32; 4] {
     [r[0] * k, r[1] * k, r[2] * k, r[3] * k]
 }
@@ -100,10 +112,10 @@ impl RuntimeCore {
         let n = self.tree.node(i);
         let inp = n.input.as_deref()?;
         n.text_spec()?;
-        if !inp.edit.focused || inp.edit.preedit().is_some() {
+        if !inp.edit.focused {
             return None;
         }
-        let (a, b) = inp.edit.range();
+        let (a, b) = touch_range(&inp.edit)?;
         if a == b && self.is_node_read_only(i) {
             return None;
         }
@@ -126,12 +138,12 @@ impl RuntimeCore {
         }
         let n = self.tree.node(i);
         let (inp, spec) = (n.input.as_deref()?, n.text_spec()?);
-        if !inp.edit.focused || inp.edit.preedit().is_some() {
+        if !inp.edit.focused {
             return None;
         }
         let read_only = self.is_node_read_only(i);
         let secure = inp.edit.is_secure() || n.is_secure() || self.tree.node_is_secure(i);
-        let (a, b) = inp.edit.range();
+        let (a, b) = touch_range(&inp.edit)?;
         if a == b && read_only {
             return None;
         }
@@ -575,8 +587,9 @@ impl RuntimeCore {
         if let Some(i) = self.focused_index()
             && !self.subtree_exiting(i)
             && !self.node_disabled(i)
-            && self.tree.node(i).input.as_deref().is_some_and(|inp| inp.access.is_some() && inp.edit.preedit().is_none())
+            && self.tree.node(i).input.as_deref().is_some_and(|inp| inp.access.is_some())
         {
+            self.finish_ime_for_touch_handle(app);
             let path = self.tree.node(i).path.clone();
             let Some((menu, field)) = self.build_field_menu(app, i, path.to_string(), anchor, None) else {
                 return false;
