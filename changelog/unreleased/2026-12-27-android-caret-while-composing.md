@@ -1,0 +1,1 @@
+- Android: the caret handle stays while the keyboard composes the word under it, instead of disappearing right after the tap that placed it, and dragging or tapping it writes the composition into the text first. An arrow key that reaches a field in the middle of a composition ends it too: the keyboard's next edit used to land at the wrong place.

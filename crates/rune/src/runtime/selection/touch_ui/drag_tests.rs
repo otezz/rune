@@ -506,7 +506,7 @@ fn touch_selection_handles_and_kind_match_full_snapshot() {
     rt.ime(Ime::Preedit("xyz".into(), Some((3, 3)), Vec::new()));
     rt.frame(0.0);
     assert!(rt.state.edit.preedit().is_some());
-    assert!(rt.core().touch_selection_snapshot().is_none());
+    assert_eq!(rt.core().touch_selection_snapshot().unwrap().kind, TouchSelectionKind::FieldCaret);
     check(&rt, "preedit");
 
     // Missing layout without text_geometry returns None cleanly.
@@ -577,4 +577,47 @@ fn touch_selection_handles_and_kind_match_full_snapshot() {
     srt.frame(0.0);
     assert_eq!(srt.core().touch_selection_kind_and_rev().map(|(k, _)| k), Some(TouchSelectionKind::SelectableRange));
     check(&srt, "selectable-range");
+}
+
+#[test]
+fn caret_handle_drag_out_of_a_composition_writes_it_first() {
+    fn view(edit: &TextEdit, _: &mut Cx<TextEdit>) -> El {
+        col().size(300.0, 80.0).child(
+            text_input(edit, TextStyle::new(14.0, 400.0))
+                .key("ed")
+                .single_line()
+                .on_edit(|e: &mut TextEdit| e)
+                .size(260.0, 32.0),
+        )
+    }
+    let mut edit = TextEdit::new("hello wonderful world");
+    edit.focused = true;
+    let mut rt = Runtime::new(edit, view, (300.0, 80.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    // An Android keyboard recomposing the word just tapped: `setComposingRegion(6, 15)`.
+    rt.ime(Ime::Select(6..15));
+    rt.ime(Ime::Preedit("wonderful".into(), Some((5, 5)), Vec::new()));
+    rt.frame(0.0);
+    let snap = rt.core().touch_selection_snapshot().expect("the caret handle stays");
+    assert_eq!(snap.kind, TouchSelectionKind::FieldCaret);
+    assert!((snap.start.x - display_cell_left(&rt, "ed", 11)).abs() < 4.0);
+
+    let mid_y = (snap.start.top + snap.start.bottom) * 0.5;
+    let x = display_cell_left(&rt, "ed", 2);
+    assert!(rt.core_mut().touch_handle_grab(Handle::Caret, snap.start.x, mid_y));
+    assert!(rt.with_scoped_driver(|core, app| core.touch_handle_drag(app, x, mid_y)));
+    rt.frame(0.0);
+    assert_eq!(rt.state.text, "hello wonderful world");
+    assert!(!rt.state.is_composing());
+    assert_eq!(rt.state.range(), (2, 2));
+
+    // The keyboard recomposes in the middle of the drag, and the drag goes on.
+    rt.ime(Ime::Select(0..5));
+    rt.ime(Ime::Preedit("hello".into(), Some((2, 2)), Vec::new()));
+    rt.frame(0.0);
+    let x = display_cell_left(&rt, "ed", 17);
+    assert!(rt.with_scoped_driver(|core, app| core.touch_handle_drag(app, x, mid_y)));
+    rt.core_mut().touch_handle_release();
+    rt.frame(0.0);
+    assert_eq!((rt.state.text.as_str(), rt.state.range()), ("hello wonderful world", (17, 17)));
 }

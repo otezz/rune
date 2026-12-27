@@ -8,7 +8,8 @@ use crate::{Cx, El, Env, Key, KeyEvent, Runtime, TextStyle, col, text_input};
 
 use super::editor;
 use super::ime_window::{
-    ImeEdit, ImeWindow, SelectionState, WindowSync, apply_ime_edit, byte_to_utf16, utf16_len,
+    ImeEdit, ImeWindow, SelectionState, WindowSync, apply_ime_edit, byte_to_utf16,
+    finish_before_caret_key, utf16_len,
     utf16_to_byte_ceil, utf16_to_byte_floor,
 };
 use super::input::{KEYCODE_ENTER, TextInputAction, apply_text_input, map_key_event};
@@ -813,3 +814,40 @@ fn huge_document_stays_bounded_and_oversized_selection_degrades_cleanly() {
     assert_eq!(h.ime_window.window_text().as_deref(), Some("fresh"));
 }
 
+
+#[test]
+fn arrow_key_leaves_a_composition_so_the_next_edit_lands_at_the_caret() {
+    let mut h = TestHost::new("hello wonderful world");
+    let _ = h.focus_at(20.0);
+    let key = |h: &mut TestHost, key: Key| {
+        let action = TextInputAction::key_down(KeyEvent::from(key), false);
+        finish_before_caret_key(h.rt.core_mut(), &mut h.ime_window, &action);
+        assert!(apply_text_input(h.rt.core_mut(), action));
+    };
+    assert!(h.ime_edit(ImeEdit::SetSelection { start: 11, end: 11 }));
+    assert!(h.ime_edit(ImeEdit::SetComposingRegion { start: 6, end: 15 }));
+    let _ = h.step_frame();
+
+    // Two in one frame, then one in the next.
+    key(&mut h, Key::Left);
+    key(&mut h, Key::Left);
+    let (_, sync) = h.step_frame();
+    assert_eq!(
+        sync.update_selection,
+        Some(SelectionState { sel_start: 9, sel_end: 9, composing_start: -1, composing_end: -1 })
+    );
+    key(&mut h, Key::Left);
+    let _ = h.step_frame();
+    assert_eq!(h.rt.state.edit.text, "hello wonderful world");
+    assert_eq!(h.rt.state.edit.range(), (8, 8));
+
+    assert!(h.ime_edit(ImeEdit::CommitText("x".into())));
+    let _ = h.step_frame();
+    assert_eq!(h.rt.state.edit.text, "hello woxnderful world");
+
+    // A character keeps the composition open.
+    assert!(h.ime_edit(ImeEdit::SetComposingRegion { start: 0, end: 5 }));
+    let action = TextInputAction::key_down(KeyEvent::from(Key::Text("y".into())), false);
+    finish_before_caret_key(h.rt.core_mut(), &mut h.ime_window, &action);
+    assert!(h.ime_window.is_composing());
+}

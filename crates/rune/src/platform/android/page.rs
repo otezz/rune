@@ -550,6 +550,9 @@ impl AndroidPage for TypedPage {
             TextInputAction::EditorAction(_) => self.observability.report_key(true, false, core.has_focus(), None),
             _ => {}
         }
+        if let Some(core) = self.state.core_mut() {
+            ime_window::finish_before_caret_key(core, &mut self.ime_window, &action);
+        }
         let mut action = Some(action);
         let mut accepted = false;
         self.state.with_driver(&mut |core, app| {
